@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amde-Chat V2</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --primary: #1877f2; --bg: #f0f2f5; --white: #ffffff; --gold: #ffc107; --blue-badge: #0095f6; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; }
+        header { background: var(--white); sticky: top; z-index: 100; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .zagwe-quote { background: #1c1e21; color: var(--gold); padding: 10px; text-align: center; font-size: 13px; border-bottom: 2px solid var(--gold); }
+        .nav-tabs { display: flex; justify-content: space-around; padding: 10px 0; }
+        .nav-item { font-size: 22px; color: #65676b; cursor: pointer; flex: 1; text-align: center; }
+        .nav-item.active { color: var(--primary); border-bottom: 3px solid var(--primary); }
+        .page { display: none; padding: 15px; max-width: 500px; margin: auto; }
+        .active-page { display: block; }
+        .card { background: var(--white); border-radius: 10px; padding: 15px; margin-bottom: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .btn { background: var(--primary); color: white; border: none; padding: 10px; border-radius: 6px; width: 100%; font-weight: bold; cursor: pointer; }
+        .badge { color: var(--blue-badge); margin-left: 5px; font-size: 14px; }
+        .post-img { width: 100%; border-radius: 8px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="zagwe-quote">"ዛጉዌዎቹ፡ ከዓለት የተቀረጸ ጥበብ! 🏰✨"</div>
+    <div id="main-nav" class="nav-tabs" style="display:none;">
+        <div class="nav-item active" onclick="showTab('home', this)"><i class="fas fa-home"></i></div>
+        <div class="nav-item" onclick="showTab('friends', this)"><i class="fas fa-users"></i></div>
+        <div class="nav-item" onclick="showTab('menu', this)"><i class="fas fa-bars"></i></div>
+    </div>
+</header>
+
+<div id="auth-page" class="page active-page">
+    <div class="card">
+        <h2 style="text-align:center; color:var(--primary);">Amde-Chat V2</h2>
+        <div id="reg-fields" style="display:none;"><input type="text" id="fullName" placeholder="ሙሉ ስም" style="width:100%; padding:10px; margin-bottom:10px;"></div>
+        <input type="email" id="email" placeholder="ኢሜይል" style="width:100%; padding:10px; margin-bottom:10px;">
+        <input type="password" id="password" placeholder="የምስጢር ቁጥር" style="width:100%; padding:10px; margin-bottom:10px;">
+        <button class="btn" onclick="handleAuth()" id="auth-btn">ግባ</button>
+        <p onclick="toggleAuth()" style="color:var(--primary); text-align:center; cursor:pointer; margin-top:10px;">አዲስ አካውንት ክፈት</p>
+    </div>
+</div>
+
+<div id="home" class="page">
+    <div class="card">
+        <textarea id="postText" placeholder="ምን እያሰቡ ነው?" style="width:100%; border:none; outline:none; font-size:16px;"></textarea>
+        <input type="file" id="postFile" accept="image/*" style="margin: 10px 0;">
+        <button class="btn" onclick="createPost()" id="post-btn">Post</button>
+    </div>
+    <div id="feed"></div>
+</div>
+
+<div id="menu" class="page">
+    <div class="card" style="text-align:center;">
+        <h3 id="p-name">ተጠቃሚ</h3>
+        <button class="btn" style="background:#f0f2f5; color:red;" onclick="logout()">Logout (ውጣ)</button>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, doc, setDoc, getDoc, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // እዚህ ጋር አዲሱን Firebase Config ተካው
+    const firebaseConfig = {
+        apiKey: "AIzaSy...",
+        authDomain: "amde-chat-v2...",
+        projectId: "amde-chat-v2...",
+        storageBucket: "...",
+        messagingSenderId: "...",
+        appId: "..."
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const CLOUD_NAME = "dxmn0vdpa"; // ያንተ Cloud Name
+    const UPLOAD_PRESET = "amde_preset"; // የፈጠርከው Unsigned Preset ስም
+
+    onAuthStateChanged(auth, async (user) => {
+        if (user) {
+            document.getElementById('auth-page').style.display = 'none';
+            document.getElementById('main-nav').style.display = 'flex';
+            const u = await getDoc(doc(db, "users", user.uid));
+            if(u.exists()) document.getElementById('p-name').innerHTML = u.data().fullName + (u.data().isVerified ? ' <i class="fas fa-check-circle badge"></i>' : '');
+            loadPosts();
+        } else {
+            document.getElementById('auth-page').style.display = 'block';
+            document.getElementById('main-nav').style.display = 'none';
+        }
+    });
+
+    window.logout = () => { signOut(auth).then(() => location.reload()); };
+
+    window.createPost = async () => {
+        const text = document.getElementById('postText').value;
+        const file = document.getElementById('postFile').files[0];
+        const btn = document.getElementById('post-btn');
+        if(!text && !file) return;
+
+        btn.innerText = "በመለጠፍ ላይ...";
+        let imgUrl = "";
+
+        if(file) {
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('upload_preset', UPLOAD_PRESET);
+            const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, { method: 'POST', body: formData });
+            const data = await res.json();
+            imgUrl = data.secure_url;
+        }
+
+        await addDoc(collection(db, "posts"), {
+            text, imgUrl,
+            userName: document.getElementById('p-name').innerText,
+            userEmail: auth.currentUser.email,
+            time: Date.now()
+        });
+
+        document.getElementById('postText').value = "";
+        document.getElementById('postFile').value = "";
+        btn.innerText = "Post";
+    };
+
+    function loadPosts() {
+        onSnapshot(query(collection(db, "posts"), orderBy("time", "desc")), (snap) => {
+            const f = document.getElementById('feed'); f.innerHTML = "";
+            snap.forEach(d => {
+                const p = d.data();
+                f.innerHTML += `<div class="card">
+                    <strong>${p.userName}</strong>
+                    <p>${p.text}</p>
+                    ${p.imgUrl ? `<img src="${p.imgUrl}" class="post-img">` : ''}
+                </div>`;
+            });
+        });
+    }
+
+    // Auth handle, Tab switch and toggle logic... (as before)
+</script>
+</body>
+</html>
